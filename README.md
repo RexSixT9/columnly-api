@@ -148,7 +148,8 @@ columnly-api/
 │   │   ├── blog.ts
 │   │   ├── comment.ts
 │   │   └── user.ts
-│   └── server.ts                # App bootstrap
+│   ├── application.ts           # Express app (middleware, routes, errors)
+│   └── bootstrap.ts             # Long-running bootstrap (connect + listen)
 ├── dist/                        # Compiled output (generated)
 ├── nodemon.json
 ├── tsconfig.json
@@ -551,7 +552,7 @@ curl -X POST http://localhost:3000/api/v1/auth/refresh-token \
 | --- | --- |
 | `npm run dev` | Start with nodemon and ts-node |
 | `npm run build` | Compile TypeScript and rewrite `@/` aliases with `tsc-alias` |
-| `npm start` | Run the compiled server from `dist/server.js` |
+| `npm start` | Run the compiled server from `dist/bootstrap.js` |
 | `npm run start:prod` | Start with PM2 under the name `columnly-api` |
 
 ## Deployment
@@ -593,9 +594,13 @@ and fails the build with `sh: 1: tsc: not found`. Render already sets
 
 Vercel runs the API as a single serverless function. [`api/index.js`](api/index.js) is
 the entry point; it loads the compiled app from `dist/` so the `@/` TypeScript path
-aliases resolve, and [`vercel.json`](vercel.json) routes every request to it. `src/app.ts`
-exports the Express app and connects to MongoDB lazily on each invocation, while
-`src/server.ts` remains the long-running entry for Render and local development.
+aliases resolve, and [`vercel.json`](vercel.json) routes every request to it.
+`src/application.ts` exports the Express app and connects to MongoDB lazily on each
+invocation, while `src/bootstrap.ts` remains the long-running entry for Render and local
+development. Those files intentionally avoid the names `app`, `index`, `server` and
+`main` (and `package.json#main` is omitted) so Vercel's zero-config Node detection does
+not pick the TypeScript sources (which still contain `@/` aliases) instead of the `api/`
+function.
 
 | Setting | Value |
 | --- | --- |

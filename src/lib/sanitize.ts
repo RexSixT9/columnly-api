@@ -1,17 +1,6 @@
-import createDOMPurify from 'dompurify';
-import { JSDOM } from 'jsdom';
+import sanitize from 'sanitize-html';
 
-const window = new JSDOM('').window;
-
-/** Shared purifier for blog and comment HTML. StarterKit-compatible tags only. */
-export const purify = createDOMPurify(window);
-
-purify.addHook('afterSanitizeAttributes', (node) => {
-  if (node instanceof window.Element && node.tagName === 'A') {
-    node.setAttribute('rel', 'noopener noreferrer nofollow');
-  }
-});
-
+// StarterKit-compatible tags only. Anything else is discarded.
 const ALLOWED_TAGS = [
   'p',
   'br',
@@ -33,20 +22,28 @@ const ALLOWED_TAGS = [
   'a',
 ];
 
+/**
+ * Sanitizes blog and comment HTML.
+ *
+ * `sanitize-html` is a pure CommonJS string parser with no DOM dependency, so it
+ * works under both the long-running server and Vercel's serverless runtime
+ * (jsdom is not reliably loadable there).
+ */
 export const sanitizeHtml = (value: string): string =>
-  purify.sanitize(value, {
-    ALLOWED_TAGS,
-    // No img tag is allowed, so only link attributes are needed.
-    ALLOWED_ATTR: ['href', 'title'],
-    FORBID_TAGS: [
-      'svg',
-      'style',
-      'form',
-      'iframe',
-      'object',
-      'embed',
-      'script',
-    ],
-    FORBID_ATTR: ['style'],
-    ALLOWED_URI_REGEXP: /^(?:https?:\/\/|mailto:|\/|#)/i,
+  sanitize(value, {
+    allowedTags: ALLOWED_TAGS,
+    // No img tag is allowed, so only link attributes are needed. `rel` is listed
+    // because it is added by transformTags below and would otherwise be dropped.
+    allowedAttributes: { a: ['href', 'title', 'rel'] },
+    // Only http(s) and mailto links; relative links (starting with / or #) are
+    // always allowed. `allowProtocolRelative: false` blocks `//host` links.
+    allowedSchemes: ['http', 'https', 'mailto'],
+    allowProtocolRelative: false,
+    disallowedTagsMode: 'discard',
+    transformTags: {
+      a: (tagName, attribs) => ({
+        tagName,
+        attribs: { ...attribs, rel: 'noopener noreferrer nofollow' },
+      }),
+    },
   });

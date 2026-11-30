@@ -1,4 +1,4 @@
-import app from '@/app';
+import app from '@/application';
 import config from '@/config';
 import { connectToDatabase, disconnectFromDatabase } from '@/lib/mongoose';
 import { logger } from '@/lib/winston';
