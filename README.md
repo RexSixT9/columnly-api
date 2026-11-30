@@ -67,7 +67,7 @@ Request lifecycle:
 
 ## Features
 
-- JWT access tokens with refresh tokens stored in `httpOnly`, `sameSite: strict` cookies
+- JWT access tokens with refresh tokens stored in `httpOnly` cookies (`sameSite: none` in production for cross-site clients, `strict` locally)
 - Refresh-token persistence and revocation in MongoDB (tokens stored as SHA-256 hashes)
 - Refresh-token rotation with reuse detection (reuse revokes all of that user's sessions)
 - Password hashing with bcrypt (cost factor 12)
@@ -265,8 +265,9 @@ Run the [Columnly web client](https://github.com/RexSixT9/columnly-frontend) and
   admin requires a valid, single-use invitation issued by an existing admin; invitations
   are consumed when used and checked server-side, never from the request body.
 - **Access tokens:** short-lived JWT access tokens are kept in memory by clients and are
-  not stored server-side. Refresh tokens live in `httpOnly`, `sameSite: strict` cookies
-  (`secure` in production). Logging out, changing a password or deleting an account adds
+  not stored server-side. Refresh tokens live in `httpOnly` cookies with `secure` and
+  `sameSite: none` in production so a cross-site frontend can send them; local
+  development uses `strict`. Logging out, changing a password or deleting an account adds
   any still-valid access token to an in-memory denylist so it is rejected until expiry;
   the denylist resets on restart.
 - **Refresh token families:** every refresh rotates the token and records it as part of
