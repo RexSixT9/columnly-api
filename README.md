@@ -589,6 +589,33 @@ and fails the build with `sh: 1: tsc: not found`. Render already sets
 > In production the refresh cookie is marked `secure`, so the client and API must be
 > served over HTTPS for authentication to work.
 
+### Vercel
+
+Vercel runs the API as a single serverless function. [`api/index.js`](api/index.js) is
+the entry point; it loads the compiled app from `dist/` so the `@/` TypeScript path
+aliases resolve, and [`vercel.json`](vercel.json) routes every request to it. `src/app.ts`
+exports the Express app and connects to MongoDB lazily on each invocation, while
+`src/server.ts` remains the long-running entry for Render and local development.
+
+| Setting | Value |
+| --- | --- |
+| Install Command | `npm ci --include=dev` |
+| Build Command | `npm run build` |
+| Node.js | 22.x |
+| Function | `api/index.js` (`maxDuration` 30s) |
+
+Set the same environment variables as Render, plus `TRUST_PROXY=1`, and do not set
+`PORT`. MongoDB Atlas must accept connections from Vercel's dynamic IPs (allow
+`0.0.0.0/0`, or use the Atlas/Vercel integration), and the function region should be
+close to the cluster.
+
+> **Serverless tradeoffs:** rate limits and the access-token denylist live in process
+> memory, so they are per-instance and reset on cold starts. When the web client and API
+> are both on `*.vercel.app`, they are different sites, so the refresh cookie uses
+> `SameSite=None; Secure` in production and some browsers may block it as a third-party
+> cookie. For stricter behaviour, move both stores to Redis and/or serve the API from a
+> subdomain of the same custom domain as the web client.
+
 ## Contributing
 
 1. Fork the repository and create a branch:
