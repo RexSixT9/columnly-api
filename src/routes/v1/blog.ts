@@ -5,10 +5,11 @@ import multer from 'multer';
 // middlewares
 import { authenticate } from '@/middlewares/authenticate';
 import { authorize } from '@/middlewares/authorize';
+import { optionalAuthenticate } from '@/middlewares/optionalAuthenticate';
 import uploadBlogBanner from '@/middlewares/uploadBlogBanner';
 import { uploadLimiter } from '@/lib/rate_limit';
 import validationErrorHandler from '@/middlewares/validationErrorHandler';
-import { createBlogSchema } from '@/validators/blog';
+import { createBlogSchema, updateBlogSchema } from '@/validators/blog';
 
 // controllers
 import createBlog from '@/controllers/v1/blog/create_blog';
@@ -31,6 +32,7 @@ const router = Router();
 
 router.get(
   '/',
+  optionalAuthenticate,
   query('limit')
     .optional()
     .isInt({ min: 1, max: 50 })
@@ -39,6 +41,10 @@ router.get(
     .optional()
     .isInt({ min: 0 })
     .withMessage('Page must be a positive integer'),
+  query('status')
+    .optional()
+    .isIn(['draft', 'published'])
+    .withMessage('Status must be draft or published'),
   validationError,
   getAllBlogs,
 );
@@ -48,7 +54,24 @@ router.post(
   authenticate,
   authorize(['admin']),
   uploadLimiter,
+  // Check text before Multer whenever the parser already populated req.body
+  // (JSON clients). Multipart fields only appear after Multer, so they are
+  // checked again below, still before anything is sent to Cloudinary.
+  body('title').optional().isString().notEmpty().isLength({ max: 180 }),
+  body('content').optional().isString().notEmpty(),
+  body('status')
+    .optional()
+    .isIn(['draft', 'published'])
+    .withMessage('Status must be one of the value, draft or published'),
+  validationError,
   upload.single('banner_image'),
+  body('title').isString().notEmpty().isLength({ max: 180 }),
+  body('content').isString().notEmpty(),
+  body('status')
+    .optional()
+    .isIn(['draft', 'published'])
+    .withMessage('Status must be one of the value, draft or published'),
+  validationError,
   uploadBlogBanner('post'),
   validationErrorHandler(createBlogSchema),
   createBlog,
@@ -89,6 +112,7 @@ router.get(
 
 router.get(
   '/:slug',
+  optionalAuthenticate,
   param('slug').notEmpty().withMessage('Slug is required'),
   validationError,
   getBlogsBySlug,
@@ -110,21 +134,45 @@ router.put(
   authenticate,
   authorize(['admin']),
   uploadLimiter,
-  upload.single('banner_image'),
-  uploadBlogBanner('put'),
+  // Same two-stage gate as create: JSON text is checked here, multipart text
+  // is checked immediately after Multer, before any Cloudinary call.
   body('title')
     .optional()
+    .isString()
+    .notEmpty()
     .isLength({ max: 180 })
-    .withMessage('Title must be less than 180 characters'),
-  body('content'),
+    .withMessage('Title must be between 1 and 180 characters'),
+  body('content').optional().isString().notEmpty(),
   body('status')
     .optional()
     .isIn(['draft', 'published'])
     .withMessage('Status must be one of the value, draft or published'),
   validationError,
+  upload.single('banner_image'),
+  body('title')
+    .optional()
+    .isString()
+    .notEmpty()
+    .isLength({ max: 180 })
+    .withMessage('Title must be between 1 and 180 characters'),
+  body('content').optional().isString().notEmpty(),
+  body('status')
+    .optional()
+    .isIn(['draft', 'published'])
+    .withMessage('Status must be one of the value, draft or published'),
+  validationError,
+  uploadBlogBanner('put'),
+  validationErrorHandler(updateBlogSchema),
   updateBlog,
 );
 
-router.delete('/:blogId', authenticate, authorize(['admin']), deleteBlog);
+router.delete(
+  '/:blogId',
+  authenticate,
+  authorize(['admin']),
+  param('blogId').isMongoId().withMessage('Invalid blog ID'),
+  validationError,
+  deleteBlog,
+);
 
 export default router;

@@ -1,17 +1,30 @@
 import { logger } from '@/lib/winston';
+import { canViewDraft, resolveViewer } from '@/lib/blogAccess';
 
 import Blog from '@/models/blog';
 import Comment from '@/models/comment';
 
 import type { Request, Response } from 'express';
 
-export const getCommentsByBlog = async (req: Request, res: Response): Promise<void> => {
-
+export const getCommentsByBlog = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   const { slug } = req.params;
+
   try {
-    const blog = await Blog.findOne({ slug }).select('_id').exec();
+    const viewer = await resolveViewer(req);
+    const blog = await Blog.findOne({ slug }).select('status author').exec();
 
     if (!blog) {
+      res.status(404).json({
+        code: 'NotFound',
+        message: 'Blog not found!',
+      });
+      return;
+    }
+
+    if (blog.status === 'draft' && !canViewDraft(viewer, blog)) {
       res.status(404).json({
         code: 'NotFound',
         message: 'Blog not found!',
@@ -24,8 +37,8 @@ export const getCommentsByBlog = async (req: Request, res: Response): Promise<vo
       .populate('user', 'username firstName lastName')
       .lean()
       .exec();
-  
-    if (!allComments || allComments.length === 0) {
+
+    if (allComments.length === 0) {
       res.status(404).json({
         code: 'CommentsNotFound',
         message: 'No comments found for this blog',
@@ -42,7 +55,7 @@ export const getCommentsByBlog = async (req: Request, res: Response): Promise<vo
     logger.error(`Error in getCommentsByBlog: ${err}`);
     res.status(500).json({
       code: 'InternalServerError',
-      message: 'An unexpected error occurred while fetching comments',
+      message: 'An unexpected error occurred',
     });
   }
 };

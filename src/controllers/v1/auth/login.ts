@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
+
 import { generateAccessToken, generateRefreshToken } from '@/lib/jwt';
-import hashRefreshToken from '@/lib/token_hash';
+import hashToken from '@/lib/token_hash';
 import { setRefreshCookie } from '@/lib/cookies';
 import { audit } from '@/lib/audit';
 import { logger } from '@/lib/winston';
@@ -46,12 +48,14 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    const familyId = randomUUID();
     const accessToken = generateAccessToken(user._id);
-    const refreshToken = generateRefreshToken(user._id);
+    const refreshToken = generateRefreshToken(user._id, familyId);
 
     await Token.create({
       userId: user._id,
-      token: hashRefreshToken(refreshToken),
+      token: hashToken(refreshToken),
+      familyId,
     });
 
     setRefreshCookie(res, refreshToken);

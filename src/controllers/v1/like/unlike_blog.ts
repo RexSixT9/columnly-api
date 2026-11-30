@@ -13,6 +13,16 @@ export const unLikeBlog = async (
   const userId = req.userId;
 
   try {
+    const blog = await Blog.findById(blogId).select('likesCount status').exec();
+
+    if (!blog || blog.status === 'draft') {
+      res.status(404).json({
+        code: 'BlogNotFound',
+        message: 'Blog not found',
+      });
+      return;
+    }
+
     const existingLike = await Like.findOne({
       blogId,
       userId,
@@ -29,15 +39,6 @@ export const unLikeBlog = async (
     }
 
     await Like.deleteOne({ _id: existingLike._id });
-
-    const blog = await Blog.findById(blogId).select('likesCount').exec();
-    if (!blog) {
-      res.status(404).json({
-        code: 'BlogNotFound',
-        message: 'Blog not found',
-      });
-      return;
-    }
 
     blog.likesCount = Math.max(0, blog.likesCount - 1);
     await blog.save();

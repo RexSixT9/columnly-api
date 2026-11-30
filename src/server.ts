@@ -16,6 +16,10 @@ import healthRoutes from '@/routes/health';
 import type { CorsOptions } from 'cors';
 import type { ErrorRequestHandler } from 'express';
 
+if (config.nodeEnv === 'production' && config.whiteListedOrigins.length === 0) {
+  throw new Error('WHITE_LISTED_ORIGINS is required in production');
+}
+
 const app = express();
 
 app.set('trust proxy', config.trustProxy);
@@ -37,10 +41,6 @@ const isLocalDevOrigin = (value?: string): boolean => {
 // CORS configuration
 const corsOptions: CorsOptions = {
   origin: (origin, callback) => {
-    if (!config.whiteListedOrigins) {
-      return callback(new Error('whiteListedOrigins is not set in config'));
-    }
-
     const isAllowed =
       !origin ||
       config.whiteListedOrigins.includes(origin) ||

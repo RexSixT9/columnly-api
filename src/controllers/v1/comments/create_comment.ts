@@ -1,6 +1,4 @@
-import DOMPurify from 'dompurify';
-import { JSDOM } from 'jsdom';
-
+import { sanitizeHtml } from '@/lib/sanitize';
 import { logger } from '@/lib/winston';
 
 import Blog from '@/models/blog';
@@ -15,21 +13,19 @@ type RequestParams = {
   blogId: string;
 };
 
-const window = new JSDOM('').window;
-const purify = DOMPurify(window);
-
 export const createComments = async (
   req: Request,
   res: Response,
 ): Promise<void> => {
-
   const { blogId } = req.params as RequestParams;
   const { content } = req.body as RequestBody;
   const userId = req.userId;
 
   try {
-    const blog = await Blog.findById(blogId).select('_id commentsCount').exec();
-    if (!blog) {
+    const blog = await Blog.findById(blogId)
+      .select('_id commentsCount status')
+      .exec();
+    if (!blog || blog.status === 'draft') {
       res.status(404).json({
         code: 'BlogNotFound',
         message: 'Blog not found',
@@ -37,7 +33,7 @@ export const createComments = async (
       return;
     }
 
-    const cleanContent = purify.sanitize(content);
+    const cleanContent = sanitizeHtml(content);
 
     const newComment = await Comment.create({
       blog: blogId,

@@ -6,12 +6,13 @@ import { authorize } from '@/middlewares/authorize';
 import { getCurrentUser } from '@/controllers/v1/user/get_current_user';
 import { updateCurrentUser } from '@/controllers/v1/user/update_current_user';
 import { validationError } from '@/middlewares/validationError';
-import  validationErrorHandler  from '@/middlewares/validationErrorHandler';
+import validationErrorHandler from '@/middlewares/validationErrorHandler';
 import { deleteCurrentUser } from '@/controllers/v1/user/delete_current_user';
 import { getAllUsers } from '@/controllers/v1/user/get_all_users';
 import { getUser } from '@/controllers/v1/user/get_user';
 import { deleteUser } from '@/controllers/v1/user/delete_user';
 import { body } from 'express-validator';
+import { authLimiter } from '@/lib/rate_limit';
 import User from '@/models/user';
 import { userIdParamSchema } from '@/validators/user';
 
@@ -34,6 +35,7 @@ router.put(
   '/current',
   authenticate,
   authorize(['admin', 'user']),
+  authLimiter,
   body('username')
     .optional()
     .trim()
@@ -67,6 +69,7 @@ router.put(
     .optional()
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters'),
+  body('currentPassword').optional().isString(),
   body('first_name')
     .optional()
     .isLength({ max: 20 })

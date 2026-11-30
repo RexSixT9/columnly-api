@@ -28,8 +28,10 @@ export const likeBlog = async (req: Request, res: Response): Promise<void> => {
     }
 
     const blogObjectId = new Types.ObjectId(blogIdValue);
-    const blog = await Blog.findById(blogObjectId).select('likesCount').exec();
-    if (!blog) {
+    const blog = await Blog.findById(blogObjectId)
+      .select('likesCount status')
+      .exec();
+    if (!blog || blog.status === 'draft') {
       res.status(404).json({
         code: 'BlogNotFound',
         message: 'Blog not found',

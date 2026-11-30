@@ -1,10 +1,10 @@
 import { JsonWebTokenError, TokenExpiredError } from 'jsonwebtoken';
 import { verifyAccessToken } from '@/lib/jwt';
+import { isRevoked, isUserTokenRevoked } from '@/lib/tokenDenylist';
 import { logger } from '@/lib/winston';
 
 import type { Request, Response, NextFunction } from 'express';
 import type { Types } from 'mongoose';
-
 
 export const authenticate = (
   req: Request,
@@ -32,11 +32,21 @@ export const authenticate = (
       return;
     }
 
-    const jwtPayload = verifyAccessToken(token) as unknown as {
-      userId: Types.ObjectId;
-    };
+    const jwtPayload = verifyAccessToken(token);
 
-    req.userId = jwtPayload.userId;
+    if (
+      isRevoked(jwtPayload.jti) ||
+      isUserTokenRevoked(String(jwtPayload.userId), jwtPayload.iat)
+    ) {
+      logger.warn('Revoked access token rejected');
+      res.status(401).json({
+        code: 'AuthenticationError',
+        message: 'Access token has been revoked',
+      });
+      return;
+    }
+
+    req.userId = jwtPayload.userId as unknown as Types.ObjectId;
 
     return next();
   } catch (err) {

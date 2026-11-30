@@ -17,6 +17,10 @@ export interface IBlog {
   likesCount: number;
   commentsCount: number;
   status: 'draft' | 'published';
+  /** Set only while the post is published. */
+  publishedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const blogSchema = new Schema<IBlog>(
@@ -78,20 +82,23 @@ const blogSchema = new Schema<IBlog>(
       },
       default: 'draft',
     },
+    publishedAt: {
+      type: Date,
+      default: undefined,
+    },
   },
   {
-    timestamps: {
-      createdAt: 'publishedAt',
-    },
+    timestamps: true,
   },
 );
 
+blogSchema.index({ status: 1, publishedAt: -1 });
+blogSchema.index({ author: 1, status: 1, publishedAt: -1 });
 
 blogSchema.pre('validate', function (this: IBlog & { slug?: string }) {
   if (this.title && !this.slug) {
     this.slug = genSlug(this.title);
   }
 });
-
 
 export default model<IBlog>('Blog', blogSchema);

@@ -7,6 +7,34 @@ import { UploadApiErrorResponse } from 'cloudinary';
 import type { Request, Response, NextFunction } from 'express';
 
 const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB
+const BANNER_FOLDER = 'columnly_blogs/';
+
+const hasSignature = (buffer: Buffer, signature: number[]): boolean =>
+  buffer.length >= signature.length &&
+  signature.every((byte, index) => buffer[index] === byte);
+
+/** Check the declared type and the actual file header before any upload. */
+const isAllowedBanner = (file: Express.Multer.File): boolean => {
+  const { buffer, mimetype } = file;
+
+  switch (mimetype) {
+    case 'image/jpeg':
+      return hasSignature(buffer, [0xff, 0xd8, 0xff]);
+    case 'image/png':
+      return hasSignature(
+        buffer,
+        [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      );
+    case 'image/webp':
+      return (
+        hasSignature(buffer, [0x52, 0x49, 0x46, 0x46]) &&
+        buffer.length >= 12 &&
+        buffer.toString('ascii', 8, 12) === 'WEBP'
+      );
+    default:
+      return false;
+  }
+};
 
 const uploadBlogBanner = (method: 'post' | 'put') => {
   return async (
@@ -35,10 +63,21 @@ const uploadBlogBanner = (method: 'post' | 'put') => {
         return;
       }
 
+      if (!isAllowedBanner(req.file)) {
+        res.status(400).json({
+          code: 'InvalidBannerImage',
+          message: 'Banner must be a JPEG, PNG or WebP image',
+        });
+        return;
+      }
+
       let publicId: string | undefined;
 
       if (method === 'put') {
-        const { blogId, slug } = req.params as { blogId?: string; slug?: string };
+        const { blogId, slug } = req.params as {
+          blogId?: string;
+          slug?: string;
+        };
 
         let blog: any = null;
 
@@ -56,7 +95,13 @@ const uploadBlogBanner = (method: 'post' | 'put') => {
           return;
         }
 
-        publicId = blog.banner.publicId.replace('columnly_blogs/', '');
+        const existingPublicId = blog?.banner?.publicId;
+        publicId =
+          typeof existingPublicId === 'string' &&
+          existingPublicId.startsWith(BANNER_FOLDER) &&
+          !existingPublicId.includes('..')
+            ? existingPublicId.slice(BANNER_FOLDER.length)
+            : undefined;
       }
 
       const data = await uploadToCloudinary(req.file.buffer, publicId);

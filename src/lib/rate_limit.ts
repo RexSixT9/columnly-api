@@ -23,6 +23,15 @@ const authLimiter = rateLimit({
   message: tooManyRequests,
 });
 
+// Registration is especially prone to enumeration/squatting attempts.
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: tooManyRequests,
+});
+
 // Uploads are expensive (buffering plus a Cloudinary round trip).
 const uploadLimiter = rateLimit({
   windowMs: 60_000,
@@ -32,5 +41,5 @@ const uploadLimiter = rateLimit({
   message: tooManyRequests,
 });
 
-export { authLimiter, uploadLimiter };
+export { authLimiter, registerLimiter, uploadLimiter };
 export default limiter;

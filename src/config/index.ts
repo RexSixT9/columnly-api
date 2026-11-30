@@ -4,26 +4,40 @@ import type ms from 'ms';
 
 dotenv.config();
 
-const envSchema = z.object({
-  PORT: z.coerce.number().int().positive().default(3000),
-  NODE_ENV: z.enum(['development', 'production', 'test']),
-  LOG_LEVEL: z.string().default('info'),
-  WHITE_LISTED_ORIGINS: z.string().optional(),
-  TRUST_PROXY: z.string().optional(),
-  MONGO_URI: z.string().min(1, 'MONGO_URI is required'),
-  JWT_ACCESS_SECRET: z
-    .string()
-    .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
-  JWT_REFRESH_SECRET: z
-    .string()
-    .min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
-  ACCESS_TOKEN_EXPIRATION: z.string().default('15m'),
-  REFRESH_TOKEN_EXPIRATION: z.string().default('7d'),
-  WHITELIST_ADMINS: z.string().optional(),
-  CLOUDINARY_CLOUD_NAME: z.string().min(1, 'CLOUDINARY_CLOUD_NAME is required'),
-  CLOUDINARY_API_KEY: z.string().min(1, 'CLOUDINARY_API_KEY is required'),
-  CLOUDINARY_API_SECRET: z.string().min(1, 'CLOUDINARY_API_SECRET is required'),
-});
+const envSchema = z
+  .object({
+    PORT: z.coerce.number().int().positive().default(3000),
+    NODE_ENV: z.enum(['development', 'production', 'test']),
+    LOG_LEVEL: z.string().default('info'),
+    WHITE_LISTED_ORIGINS: z.string().optional(),
+    TRUST_PROXY: z.string().optional(),
+    MONGO_URI: z.string().min(1, 'MONGO_URI is required'),
+    JWT_ACCESS_SECRET: z
+      .string()
+      .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+    JWT_REFRESH_SECRET: z
+      .string()
+      .min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
+    ACCESS_TOKEN_EXPIRATION: z.string().default('15m'),
+    REFRESH_TOKEN_EXPIRATION: z.string().default('7d'),
+    WHITELIST_ADMINS: z.string().optional(),
+    CLOUDINARY_CLOUD_NAME: z
+      .string()
+      .min(1, 'CLOUDINARY_CLOUD_NAME is required'),
+    CLOUDINARY_API_KEY: z.string().min(1, 'CLOUDINARY_API_KEY is required'),
+    CLOUDINARY_API_SECRET: z
+      .string()
+      .min(1, 'CLOUDINARY_API_SECRET is required'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'production' && !data.WHITE_LISTED_ORIGINS?.trim()) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WHITE_LISTED_ORIGINS'],
+        message: 'WHITE_LISTED_ORIGINS is required in production',
+      });
+    }
+  });
 
 const parsedEnv = envSchema.safeParse(process.env);
 
@@ -37,10 +51,7 @@ if (!parsedEnv.success) {
 const env = parsedEnv.data;
 
 const parseOrigins = (value?: string): string[] =>
-  (
-    value ??
-    'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000'
-  )
+  (value ?? 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -54,16 +65,25 @@ const parseWhitelist = (value?: string): string[] =>
     : [];
 
 const parseTrustProxy = (value?: string): boolean | number => {
-  if (!value) {
+  if (!value?.trim()) {
     // One trusted reverse proxy (Render/Nginx) by default in production.
     return env.NODE_ENV === 'production' ? 1 : false;
   }
-  if (value === 'true') return true;
-  if (value === 'false') return false;
 
-  const hops = Number(value);
-  if (!Number.isInteger(hops) || hops < 0) {
-    throw new Error('TRUST_PROXY must be true, false, or a non-negative integer');
+  const trimmed = value.trim();
+  // Trusting all proxies (`true`) lets a client spoof its IP and defeat
+  // rate limiting, so only an explicit hop count is accepted.
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(
+      'TRUST_PROXY must be a non-negative integer hop count (e.g. 0, 1, 2)',
+    );
+  }
+
+  const hops = Number(trimmed);
+  if (!Number.isSafeInteger(hops) || hops < 0) {
+    throw new Error(
+      'TRUST_PROXY must be a non-negative integer hop count (e.g. 0, 1, 2)',
+    );
   }
   return hops;
 };

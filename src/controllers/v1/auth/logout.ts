@@ -1,7 +1,9 @@
 import { logger } from '@/lib/winston';
 import { audit } from '@/lib/audit';
 import { clearRefreshCookie } from '@/lib/cookies';
-import hashRefreshToken from '@/lib/token_hash';
+import hashToken from '@/lib/token_hash';
+import { verifyRefreshToken } from '@/lib/jwt';
+import { revokeAccessToken } from '@/lib/tokenDenylist';
 import Token from '@/models/tokens';
 
 import type { Request, Response } from 'express';
@@ -11,8 +13,39 @@ const logout = async (req: Request, res: Response) => {
     const presentedToken = req.cookies?.refreshToken as string | undefined;
 
     if (presentedToken) {
-      await Token.deleteOne({ token: hashRefreshToken(presentedToken) });
+      let payload;
+      try {
+        payload = verifyRefreshToken(presentedToken);
+      } catch {
+        clearRefreshCookie(res);
+        res.status(401).json({
+          code: 'AuthenticationError',
+          message: 'Invalid refresh token',
+        });
+        return;
+      }
+
+      if (String(payload.userId) !== String(req.userId)) {
+        clearRefreshCookie(res);
+        res.status(401).json({
+          code: 'AuthenticationError',
+          message: 'Invalid refresh token',
+        });
+        return;
+      }
+
+      await Token.deleteOne({
+        userId: req.userId,
+        token: hashToken(presentedToken),
+      });
     }
+
+    const authHeader = req.headers.authorization;
+    revokeAccessToken(
+      authHeader?.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : undefined,
+    );
 
     clearRefreshCookie(res);
     res.sendStatus(204);

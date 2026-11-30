@@ -32,7 +32,6 @@ const getComments = async (req: Request, res: Response): Promise<void> => {
     res.status(500).json({
       code: 'ServerError',
       message: 'Internal server error',
-      error: err,
     });
     logger.error('Error retrieving comments', err);
   }

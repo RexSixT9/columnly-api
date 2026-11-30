@@ -7,7 +7,9 @@
     "dev": "nodemon",
     "build": "tsc && tsc-alias",
     "start": "node dist/server.js",
-    "start:prod": "pm2 start dist/server.js --name columnly-api --env production"
+    "start:prod": "pm2 start dist/server.js --name columnly-api --env production",
+    "migrate:blog-timestamps": "ts-node -r tsconfig-paths/register src/scripts/migrate-blog-timestamps.ts",
+    "create:admin-invite": "ts-node -r tsconfig-paths/register src/scripts/createAdminInvite.ts"
   },
   "keywords": [],
   "author": "rexsixt9",
@@ -53,5 +55,8 @@
     "multer": "^2.1.1",
     "winston": "^3.19.0",
     "zod": "^4.3.6"
+  },
+  "overrides": {
+    "minimatch": ">=11.0.1"
   }
 }

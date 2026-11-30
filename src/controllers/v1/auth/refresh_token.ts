@@ -1,7 +1,11 @@
 import { JsonWebTokenError, TokenExpiredError } from 'jsonwebtoken';
 
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '@/lib/jwt';
-import hashRefreshToken from '@/lib/token_hash';
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  verifyRefreshToken,
+} from '@/lib/jwt';
+import hashToken from '@/lib/token_hash';
 import { clearRefreshCookie, setRefreshCookie } from '@/lib/cookies';
 import { audit } from '@/lib/audit';
 import { logger } from '@/lib/winston';
@@ -9,11 +13,6 @@ import { logger } from '@/lib/winston';
 import Token from '@/models/tokens';
 
 import type { Request, Response } from 'express';
-import { Types } from 'mongoose';
-
-interface RefreshTokenPayload {
-  userId: Types.ObjectId;
-}
 
 const refreshToken = async (req: Request, res: Response) => {
   const presentedToken = req.cookies?.refreshToken as string | undefined;
@@ -26,34 +25,51 @@ const refreshToken = async (req: Request, res: Response) => {
   }
 
   try {
-    const payload = verifyRefreshToken(
-      presentedToken,
-    ) as unknown as RefreshTokenPayload;
-    const userId = payload.userId;
+    const { userId, familyId } = verifyRefreshToken(presentedToken);
 
-    // Consume the presented token atomically. A second presentation of the
-    // same token means it was rotated already, which indicates theft.
-    const storedToken = await Token.findOneAndDelete({
-      token: hashRefreshToken(presentedToken),
-    }).exec();
+    const tokenHash = hashToken(presentedToken);
+    const now = new Date();
+
+    // Claim the token atomically. Only one concurrent request can mark it as
+    // used, so a second presentation reliably indicates replay.
+    const storedToken = await Token.findOneAndUpdate(
+      { token: tokenHash, usedAt: { $exists: false } },
+      { $set: { usedAt: now } },
+      { new: false },
+    ).exec();
 
     if (!storedToken) {
-      await Token.deleteMany({ userId });
-      clearRefreshCookie(res);
-      audit('token_reuse_detected', { userId: userId.toString() });
-      res.status(401).json({
-        code: 'TokenReuseDetected',
-        message: 'Refresh token has already been used. Please log in again.',
+      const replayed = await Token.exists({
+        token: tokenHash,
+        usedAt: { $exists: true },
       });
+
+      if (replayed) {
+        // Reuse only compromises this token family, not unrelated sessions.
+        await Token.deleteMany({ userId, familyId });
+        audit('token_reuse_detected', { userId: String(userId) });
+        res.status(401).json({
+          code: 'TokenReuseDetected',
+          message: 'Refresh token has already been used. Please log in again.',
+        });
+      } else {
+        res.status(401).json({
+          code: 'AuthenticationError',
+          message: 'Invalid refresh token',
+        });
+      }
+      clearRefreshCookie(res);
       return;
     }
 
+    const activeFamilyId = storedToken.familyId ?? familyId;
     const accessToken = generateAccessToken(userId);
-    const newRefreshToken = generateRefreshToken(userId);
+    const newRefreshToken = generateRefreshToken(userId, activeFamilyId);
 
     await Token.create({
       userId,
-      token: hashRefreshToken(newRefreshToken),
+      token: hashToken(newRefreshToken),
+      familyId: activeFamilyId,
     });
     setRefreshCookie(res, newRefreshToken);
 

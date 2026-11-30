@@ -1,7 +1,10 @@
+import bcrypt from 'bcrypt';
+
 import { Request, Response } from 'express';
 import { logger } from '@/lib/winston';
 import { audit } from '@/lib/audit';
 import { clearRefreshCookie } from '@/lib/cookies';
+import { revokeAccessToken } from '@/lib/tokenDenylist';
 import User from '@/models/user';
 import Token from '@/models/tokens';
 
@@ -23,6 +26,7 @@ export const updateCurrentUser = async (
       x,
       instagram,
       youtube,
+      currentPassword,
     } = req.body;
 
     const user = await User.findById(userId).select('+password -__v').exec();
@@ -44,6 +48,28 @@ export const updateCurrentUser = async (
     // }
 
     const normalizedEmail = email?.trim().toLowerCase();
+
+    // Changing credentials must be confirmed with the existing password.
+    const changingPassword = Boolean(password);
+    const changingEmail = Boolean(
+      normalizedEmail && normalizedEmail !== user.email,
+    );
+
+    if (changingPassword || changingEmail) {
+      const passwordMatches =
+        typeof currentPassword === 'string' &&
+        currentPassword.length > 0 &&
+        (await bcrypt.compare(currentPassword, user.password));
+
+      if (!passwordMatches) {
+        audit('sensitive_change_denied', { userId: String(userId) });
+        res.status(401).json({
+          code: 'Unauthorized',
+          message: 'Invalid credentials',
+        });
+        return;
+      }
+    }
 
     // if (normalizedEmail && normalizedEmail === user.email) {
     //   res.status(400).json({
@@ -100,6 +126,12 @@ export const updateCurrentUser = async (
 
     if (passwordChanged) {
       await Token.deleteMany({ userId });
+      const authHeader = req.headers.authorization;
+      revokeAccessToken(
+        authHeader?.startsWith('Bearer ')
+          ? authHeader.slice('Bearer '.length).trim()
+          : undefined,
+      );
       clearRefreshCookie(res);
       audit('password_changed', { userId: String(userId) }, 'info');
     }

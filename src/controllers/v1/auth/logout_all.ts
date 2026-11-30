@@ -1,6 +1,7 @@
 import { logger } from '@/lib/winston';
 import { audit } from '@/lib/audit';
 import { clearRefreshCookie } from '@/lib/cookies';
+import { revokeAccessToken, revokeAllForUser } from '@/lib/tokenDenylist';
 import Token from '@/models/tokens';
 
 import type { Request, Response } from 'express';
@@ -11,6 +12,15 @@ const logoutAll = async (req: Request, res: Response) => {
     const userId = req.userId;
 
     await Token.deleteMany({ userId });
+
+    const authHeader = req.headers.authorization;
+    revokeAccessToken(
+      authHeader?.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : undefined,
+    );
+    if (userId) revokeAllForUser(String(userId));
+
     clearRefreshCookie(res);
     res.sendStatus(204);
 

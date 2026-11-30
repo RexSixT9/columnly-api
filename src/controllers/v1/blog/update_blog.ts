@@ -1,6 +1,4 @@
-import DOMPurify from 'dompurify';
-import { JSDOM } from 'jsdom';
-
+import { sanitizeHtml } from '@/lib/sanitize';
 import { logger } from '@/lib/winston';
 
 import Blog, { IBlog } from '@/models/blog';
@@ -11,9 +9,6 @@ import type { Request, Response } from 'express';
 type UpdateBlogData = Partial<
   Pick<IBlog, 'title' | 'content' | 'banner' | 'status'>
 >;
-
-const window = new JSDOM('').window;
-const purify = DOMPurify(window);
 
 const updateBlog = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -39,7 +34,12 @@ const updateBlog = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    if (blog.author !== userId && user.role !== 'admin') {
+    const isAuthor =
+      blog.author && typeof blog.author.equals === 'function'
+        ? blog.author.equals(userId)
+        : String(blog.author) === String(userId);
+
+    if (!isAuthor && user.role !== 'admin') {
       logger.warn(
         `User ${userId} attempted to update blog ${slug} without permission`,
       );
@@ -51,15 +51,23 @@ const updateBlog = async (req: Request, res: Response): Promise<void> => {
     }
 
     if (title) {
-      const cleanTitle = purify.sanitize(title);
-      blog.title = cleanTitle;
+      blog.title = sanitizeHtml(title);
     }
     if (content) {
-      const cleanContent = purify.sanitize(content);
-      blog.content = cleanContent;
+      blog.content = sanitizeHtml(content);
     }
     if (banner) blog.banner = banner;
-    if (status) blog.status = status;
+
+    if (status) {
+      const wasPublished = blog.status === 'published';
+      blog.status = status;
+
+      if (status === 'published' && !wasPublished) {
+        blog.publishedAt = new Date();
+      } else if (status === 'draft' && wasPublished) {
+        blog.publishedAt = undefined;
+      }
+    }
 
     await blog.save();
 

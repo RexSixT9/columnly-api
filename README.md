@@ -24,6 +24,7 @@ blogging platform with articles, comments, likes, media uploads and moderation.<
 - [Project structure](#project-structure)
 - [Getting started](#getting-started)
 - [Environment variables](#environment-variables)
+- [Security notes](#security-notes)
 - [API conventions](#api-conventions)
 - [Endpoints](#endpoints)
 - [Data models](#data-models)
@@ -72,7 +73,7 @@ Request lifecycle:
 - Password hashing with bcrypt (cost factor 12)
 - Role-based access control for `user` and `admin`; roles assigned from an allow-list, never from the request body
 - Security audit logging for auth events and admin actions
-- Admin registration restricted by an email allow-list
+- Admin registration requires a single-use invitation
 - Full blog CRUD with unique, URI-safe slugs
 - Cloudinary banner uploads with a 2 MB limit and image replacement on update
 - HTML sanitization for article and comment content using DOMPurify
@@ -212,13 +213,14 @@ curl http://localhost:3000/health
 
 ### 4. Create an admin
 
-1. Add your email to `WHITELIST_ADMINS` in `.env` (comma-separated for several admins).
-2. Restart the API.
-3. Register with that email (optionally sending `role: "admin"`).
+1. Issue a single-use invite for the email:
+   `npm run create:admin-invite -- admin@example.com`.
+2. Copy the invite token printed once by that command (only its hash is stored).
+3. Register with that email, `role: "admin"` and `inviteToken: "<token>"`.
 
-Whitelisted emails receive the `admin` role automatically; the request body cannot grant it.
-Any explicit `role: "admin"` registration attempt from a non-whitelisted email is rejected
-with `403`.
+The invite is consumed on successful registration and expires after seven days.
+A request without a valid invite can only create a `user` account; it cannot grant
+the `admin` role.
 
 ### 5. Connect the frontend
 
@@ -239,7 +241,7 @@ Run the [Columnly web client](https://github.com/RexSixT9/columnly-frontend) and
 | `JWT_REFRESH_SECRET` | **Yes** | — | Secret for signing refresh tokens (at least 32 characters). |
 | `ACCESS_TOKEN_EXPIRATION` | No | `15m` | Access-token lifetime, e.g. `15m`. |
 | `REFRESH_TOKEN_EXPIRATION` | No | `7d` | Refresh-token lifetime, e.g. `7d`. |
-| `WHITELIST_ADMINS` | No | empty | Emails allowed to register as admin. |
+| `WHITELIST_ADMINS` | No | empty | Legacy setting; admin registration now requires an invite. |
 | `CLOUDINARY_CLOUD_NAME` | **Yes** | — | Cloudinary cloud name. |
 | `CLOUDINARY_API_KEY` | **Yes** | — | Cloudinary API key. |
 | `CLOUDINARY_API_SECRET` | **Yes** | — | Cloudinary API secret. |
@@ -254,8 +256,30 @@ Run the [Columnly web client](https://github.com/RexSixT9/columnly-frontend) and
 
 > **Token storage note:** refresh tokens are stored as SHA-256 hashes. Tokens issued before
 > hashing was introduced no longer match stored records, so existing users must log in again.
-> Each refresh rotates the cookie; presenting an old token again revokes every session for
-> that user. Password changes and account deletions also revoke all sessions.
+> Each refresh rotates the cookie; presenting an old token again revokes that refresh-token
+> family. Password changes and account deletions also revoke all sessions.
+
+## Security notes
+
+- **Admin registration:** regular signup can only create `user` accounts. Registering an
+  admin requires a valid, single-use invitation issued by an existing admin; invitations
+  are consumed when used and checked server-side, never from the request body.
+- **Access tokens:** short-lived JWT access tokens are kept in memory by clients and are
+  not stored server-side. Refresh tokens live in `httpOnly`, `sameSite: strict` cookies
+  (`secure` in production). Logging out, changing a password or deleting an account adds
+  any still-valid access token to an in-memory denylist so it is rejected until expiry;
+  the denylist resets on restart.
+- **Refresh token families:** every refresh rotates the token and records it as part of
+  a family. Presenting an old (already rotated) token again revokes that whole family,
+  and deleting a user revokes all of their families.
+- **Content:** article titles, article bodies and comments pass through a shared
+  DOMPurify allowlist limited to basic formatting tags, with scripts, styles, forms,
+  iframes, SVG, `data:` URIs and inline styles removed. Links are forced to
+  `rel="noopener noreferrer nofollow"`.
+- **Banner images:** uploads are checked for an allowed MIME type and matching JPEG/PNG/WebP
+  magic bytes before reaching Cloudinary. Banner `publicId` values must be HTTPS Cloudinary
+  URLs under `columnly_blogs/` and contain no `..` traversal; the same prefix check is
+  applied again when a banner is deleted.
 
 ## API conventions
 
@@ -331,7 +355,7 @@ List endpoints accept `limit` (1–50) and `offset` (0 or greater). Responses in
 
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
-| `POST` | `/auth/register` | Public | Register a user or a whitelisted admin |
+| `POST` | `/auth/register` | Public | Register a user or an invited admin |
 | `POST` | `/auth/login` | Public | Sign in and receive an access token |
 | `POST` | `/auth/refresh-token` | Refresh cookie | Rotate the refresh token and get a new access token |
 | `POST` | `/auth/logout` | Authenticated | Delete the current refresh token and clear the cookie |
@@ -437,7 +461,6 @@ erDiagram
     ObjectId blog
     ObjectId user
     string content
-    number likesCount
     ObjectId[] replies
     date createdAt
     date updatedAt
@@ -445,7 +468,6 @@ erDiagram
   LIKE {
     ObjectId id
     ObjectId blogId
-    ObjectId commentId
     ObjectId userId
   }
   TOKEN {
@@ -461,8 +483,13 @@ erDiagram
   (`select: false`). `role` is immutable after creation.
 - `Blog.slug` is generated from the title with a six-character suffix for uniqueness.
   `banner` stores the Cloudinary `publicId`, `url`, `width` and `height`.
-- `Blog` timestamps map `createdAt` to `publishedAt`.
-- `Like` supports either a `blogId` or a `commentId`, with a required `userId`.
+- `Blog` timestamps map `createdAt` to `publishedAt`. Run
+  `npm run migrate:blog-timestamps` once after upgrading existing data: published
+  posts without `publishedAt` inherit their creation time, and drafts have it cleared.
+- Admin registration requires a one-time invite. Create one with
+  `npm run create:admin-invite -- email@example.com` and pass the printed token as
+  `inviteToken` when registering.
+- `Like` records a like on a blog with a required `blogId` and `userId`.
 - `Token` stores hashed refresh tokens so they can be rotated, revoked individually and revoked in bulk.
 
 ## Request examples

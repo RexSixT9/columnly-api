@@ -1,18 +1,61 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
+import config from '@/config';
 
-const bannerSchema = z.object({
-  url: z.string().url('Banner URL must be a valid URL'),
-  publicId: z.string().min(1, 'Banner public ID is required'),
-  width: z
-    .number()
-    .int('Banner width must be an integer')
-    .positive('Banner width must be a positive number'),
-  height: z
-    .number()
-    .int('Banner height must be an integer')
-    .positive('Banner height must be a positive number'),
-});
+const cloudinaryUrlPattern =
+  /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//;
+const configuredCloudName =
+  config.cloudinaryName ??
+  (config as { cloudinaryCloudName?: string }).cloudinaryCloudName;
+
+const bannerUrlSchema = configuredCloudName
+  ? z
+      .string()
+      .url('Banner URL must be a valid URL')
+      .refine(
+        (url) => {
+          try {
+            const parsed = new URL(url);
+            return (
+              parsed.protocol === 'https:' &&
+              parsed.hostname === 'res.cloudinary.com' &&
+              parsed.pathname.startsWith(
+                `/${configuredCloudName}/image/upload/`,
+              )
+            );
+          } catch {
+            return false;
+          }
+        },
+        { message: 'Banner URL must be an HTTPS Cloudinary URL' },
+      )
+  : z
+      .string()
+      .url('Banner URL must be a valid URL')
+      .regex(
+        cloudinaryUrlPattern,
+        'Banner URL must be an HTTPS Cloudinary URL',
+      );
+
+const bannerSchema = z
+  .object({
+    url: bannerUrlSchema,
+    publicId: z
+      .string()
+      .regex(/^columnly_blogs\/[A-Za-z0-9_.\/-]+$/, 'Invalid banner public ID')
+      .refine((id) => !id.includes('..'), {
+        message: 'Invalid banner public ID',
+      }),
+    width: z
+      .number()
+      .int('Banner width must be an integer')
+      .positive('Banner width must be a positive number'),
+    height: z
+      .number()
+      .int('Banner height must be an integer')
+      .positive('Banner height must be a positive number'),
+  })
+  .strict();
 
 export const createBlogSchema = z.object({
   title: z
@@ -45,12 +88,7 @@ export const updateBlogSchema = z
     status: z.enum(['draft', 'published']).optional(),
     banner: bannerSchema.optional(),
   })
-  .strict()
-  .refine((data) => Object.keys(data).length > 0, {
-    message: 'At least one field must be provided for update',
-  });
-
-
+  .strict();
 
 export type CreateBlogInput = z.infer<typeof createBlogSchema>;
 export type UpdateBlogInput = z.infer<typeof updateBlogSchema>;

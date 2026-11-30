@@ -5,11 +5,13 @@ services:
     plan: free
     # Build tooling (typescript, tsc-alias, @types/*) lives in devDependencies, so
     # dev deps must be installed even when NODE_ENV=production is set.
-    buildCommand: 'npm install --include=dev && npm run build'
+    buildCommand: 'npm ci --include=dev && npm run build'
     startCommand: 'npm start'
     healthCheckPath: /health
     envVars:
       # Render sets NODE_ENV=production and PORT at runtime automatically.
+      - key: NODE_VERSION
+        value: '22.x'
       - key: MONGO_URI
         sync: false
       - key: JWT_ACCESS_SECRET

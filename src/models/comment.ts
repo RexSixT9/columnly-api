@@ -4,7 +4,6 @@ export interface IComment {
   blog: Types.ObjectId;
   user: Types.ObjectId;
   content: string;
-  likesCount: number;
   replies: Types.ObjectId[];
 }
 
@@ -17,7 +16,6 @@ const commentSchema = new Schema<IComment>(
       required: [true, 'Content is required'],
       maxLength: [1000, 'Content must be less than 1000 characters'],
     },
-    likesCount: { type: Number, default: 0 },
     replies: { type: [Types.ObjectId], ref: 'Comment', default: [] },
   },
   {

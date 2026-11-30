@@ -1,19 +1,18 @@
 import { logger } from '@/lib/winston';
+import { canViewDraft, resolveViewer } from '@/lib/blogAccess';
 
 import Blog from '@/models/blog';
-import User from '@/models/user';
 
 import type { Request, Response } from 'express';
 
 const getBlogBySlug = async (req: Request, res: Response) => {
   try {
-    const userId = req.userId;
     const slug = req.params.slug;
 
-    const user = await User.findById(userId).select('role').exec();
+    const viewer = await resolveViewer(req);
     const blog = await Blog.findOne({ slug })
       .select('-banner.publicId -__v')
-      .populate('author', '-createdAt -updatedAt -__v')
+      .populate('author', 'username firstName lastName')
       .lean()
       .exec();
 
@@ -25,44 +24,16 @@ const getBlogBySlug = async (req: Request, res: Response) => {
       return;
     }
 
-    // Draft blogs are only viewable by the author or admins.
-    // if (blog.status === 'draft') {
-    //   if (!userId) {
-    //     res.status(401).json({
-    //       code: 'AuthenticationError',
-    //       message: 'Access token is required',
-    //     });
-    //     return;
-    //   }
-
-    //   const user = await User.findById(userId).select('role').exec();
-
-    //   const isAuthor =
-    //     blog.author &&
-    //     String((blog.author as any)._id || blog.author) === String(userId);
-    //   if (user?.role !== 'admin' && !isAuthor) {
-    //     res.status(403).json({
-    //       code: 'AuthorizationError',
-    //       message: 'Access denied, insufficient permissions',
-    //     });
-
-    //     logger.warn('A non-author attempted to access a draft blog', {
-    //       userId,
-    //       blog: { slug: blog.slug, status: blog.status },
-    //     });
-    //     return;
-    //   }
-    // }
-
-    if (user?.role === 'user' && blog.status === 'draft') {
-      res.status(403).json({
-        code: 'AuthorizationError',
-        message: 'Access denied, insufficient permissions',
+    // Drafts are private to their author and admins. Return 404 so the
+    // existence of an unpublished post is not exposed to other callers.
+    if (blog.status === 'draft' && !canViewDraft(viewer, blog)) {
+      logger.warn('Unauthorized draft access attempted', {
+        userId: viewer?.id,
+        blog: { slug: blog.slug, status: blog.status },
       });
-
-      logger.warn('A user tried to access a draft blog', {
-        userId,
-        blog,
+      res.status(404).json({
+        code: 'NotFound',
+        message: 'Blog not found',
       });
       return;
     }
@@ -74,7 +45,6 @@ const getBlogBySlug = async (req: Request, res: Response) => {
     res.status(500).json({
       code: 'ServerError',
       message: 'Internal server error',
-      error: err,
     });
 
     logger.error('Error while fetching blog by slug', err);

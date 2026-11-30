@@ -1,33 +1,20 @@
-import { logger } from '@/lib/winston';
 import config from '@/config';
-import { Request, Response } from 'express';
+import { logger } from '@/lib/winston';
+import { resolveViewer, visibleBlogQuery } from '@/lib/blogAccess';
 
 import Blog from '@/models/blog';
-import User from '@/models/user';
 
-interface QueryType {
-  status?: 'draft' | 'published';
-}
+import type { Request, Response } from 'express';
 
-const getBlogsByUserId = async (req: Request, res: Response): Promise<void> => {
+export const getBlogsByUserId = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   try {
-    const currentUserId = req.userId;
-
-    const limit =
-      parseInt(req.query.limit as string) || config.defaultResLimit;
+    const limit = parseInt(req.query.limit as string) || config.defaultResLimit;
     const offset =
       parseInt(req.query.offset as string) || config.defaultResOffset;
 
-    const query: QueryType = {};
-    const userId = req.params.userId;
-    const currentUser = await User.findById(currentUserId)
-      .select('role')
-      .exec();
-
-    if (!currentUser) {
-      res.status(404).json({ code: 'UserNotFound', message: 'Current user not found' });
-      return;
-    }
     if (limit < 1 || limit > 50 || offset < 0) {
       res.status(400).json({
         code: 'InvalidPaginationParameters',
@@ -36,26 +23,36 @@ const getBlogsByUserId = async (req: Request, res: Response): Promise<void> => {
       });
       return;
     }
-    if (currentUser?.role === 'user') {
-      query.status = 'published';
+
+    const viewer = await resolveViewer(req);
+    if (!viewer) {
+      res.status(404).json({
+        code: 'UserNotFound',
+        message: 'Current user not found',
+      });
+      return;
     }
+
+    const userId = req.params.userId;
+    const query = visibleBlogQuery(viewer);
 
     const total = await Blog.countDocuments({ author: userId, ...query });
     const blogs = await Blog.find({ author: userId, ...query })
       .select('-banner.publicId -__v')
-      .populate('author', '-createdAt -updatedAt -__v')
+      .populate('author', 'username firstName lastName')
       .limit(limit)
       .skip(offset)
-      .sort({ createdAt: -1 })
+      .sort({ publishedAt: -1, _id: -1 })
       .lean()
       .exec();
 
     res.status(200).json({ limit, offset, total, blogs });
   } catch (error) {
     logger.error('Error fetching blogs by user ID', { error });
-    res
-      .status(500)
-      .json({ code: 'InternalServerError', message: 'An unexpected error occurred while fetching blogs' });
+    res.status(500).json({
+      code: 'InternalServerError',
+      message: 'An unexpected error occurred while fetching blogs',
+    });
   }
 };
 
