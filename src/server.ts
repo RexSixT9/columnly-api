@@ -15,6 +15,7 @@ import healthRoutes from '@/routes/health';
 
 import type { CorsOptions } from 'cors';
 import type { ErrorRequestHandler } from 'express';
+import type { RequestHandler } from 'express';
 
 if (config.nodeEnv === 'production' && config.whiteListedOrigins.length === 0) {
   throw new Error('WHITE_LISTED_ORIGINS is required in production');
@@ -69,6 +70,18 @@ app.use(
 );
 app.use(helmet()); // Set security-related HTTP headers
 app.use(limiter); // Apply rate limiting to all requests
+
+// Simple landing response so probes hitting the service root don't hit the 404 handler.
+const welcomeHandler: RequestHandler = (_req, res) => {
+  res.status(200).json({
+    status: 'OK',
+    message: 'Welcome to Columnly API',
+    version: '1.0.0',
+    timestamp: new Date().toISOString(),
+  });
+};
+app.get('/', welcomeHandler);
+app.head('/', welcomeHandler);
 
 // Routes
 app.use('/health', healthRoutes); // Liveness/readiness probe (unversioned)
